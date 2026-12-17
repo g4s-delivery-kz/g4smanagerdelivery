@@ -1,0 +1,1948 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G4S Инкассационная доставка</title>
+
+  <!-- Шрифт Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      background-color: #F3F4F6;
+      color: #111827;
+    }
+
+    .map-picking-cursor,
+    .map-picking-cursor .leaflet-grab,
+    .map-picking-cursor .leaflet-interactive {
+      cursor: crosshair !important;
+    }
+
+    /* Плавный слайдер прогресса */
+    input[type="range"].g4s-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #E5E7EB;
+      outline: none;
+    }
+    input[type="range"].g4s-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #1A73E8;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+    input[type="range"].g4s-slider::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #1A73E8;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .pulse-dot {
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+
+    .clean-scroll::-webkit-scrollbar { width: 6px; }
+    .clean-scroll::-webkit-scrollbar-track { background: transparent; }
+    .clean-scroll::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 999px; }
+    .clean-scroll::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+
+    .leaflet-div-icon {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    /* Убираем резкие отскоки контролов Leaflet */
+    .leaflet-control-zoom {
+      border: none !important;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18) !important;
+      border-radius: 10px !important;
+      overflow: hidden;
+    }
+    .leaflet-control-zoom a {
+      color: #1F2937 !important;
+      font-weight: 700 !important;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden">
+
+  <!-- =========================================================
+       ВЕРХНЯЯ ШАПКА (60px)
+       ========================================================= -->
+  <header class="h-[60px] shrink-0 bg-white border-b border-gray-200 px-4 sm:px-6 flex items-center justify-between z-30">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-10 h-10 rounded-lg bg-[#D1121D] text-white font-extrabold text-sm tracking-tight flex items-center justify-center shrink-0 shadow-sm">
+        G4S
+      </div>
+      <div class="min-w-0">
+        <span class="font-bold text-[#111827] text-sm sm:text-base truncate block leading-tight">
+          Инкассационная доставка
+        </span>
+        <span class="text-[11px] text-gray-500 hidden sm:block leading-tight">
+          Отслеживание маршрута в реальном времени
+        </span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button
+        id="btn-fit-kz"
+        type="button"
+        class="px-3.5 py-2 rounded-full bg-gray-100 hover:bg-gray-200 active:scale-[0.98] text-[#111827] text-xs sm:text-sm font-semibold transition cursor-pointer"
+      >
+        Весь Казахстан
+      </button>
+      <button
+        id="btn-open-admin"
+        type="button"
+        class="px-4 py-2 rounded-full bg-[#111827] hover:bg-[#D1121D] active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition shadow-sm cursor-pointer"
+      >
+        Админ-панель
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       ОСНОВНАЯ ОБЛАСТЬ (Карта Google Maps 70% + Карточка 30%)
+       ========================================================= -->
+  <main class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden relative">
+
+    <!-- ЛЕВАЯ ЧАСТЬ: КАРТА -->
+    <section class="relative w-full lg:w-[70%] xl:flex-1 h-[50vh] lg:h-full shrink-0 bg-gray-200">
+      <div id="map" class="w-full h-full z-10"></div>
+
+      <!-- Переключатель слоёв в стиле Google Maps (Схема / Спутник / Рельеф) -->
+      <div
+        id="layer-switcher"
+        class="absolute top-3 right-3 z-[450] bg-white rounded-xl shadow-lg border border-gray-200/80 p-1 flex items-center gap-1"
+      >
+        <button
+          type="button"
+          data-layer="roadmap"
+          class="map-layer-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1A73E8] text-white transition cursor-pointer"
+        >
+          Схема
+        </button>
+        <button
+          type="button"
+          data-layer="satellite"
+          class="map-layer-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+        >
+          Спутник
+        </button>
+        <button
+          type="button"
+          data-layer="terrain"
+          class="map-layer-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+        >
+          Рельеф
+        </button>
+      </div>
+
+      <!-- Плавающая панель управления движением (левый нижний угол карты) -->
+      <div
+        class="absolute bottom-4 left-3 right-3 sm:right-auto z-[450] bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border border-gray-200/90 px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 max-w-[96%]"
+      >
+        <!-- Переключатель режима: По расписанию (Live) / Демо -->
+        <div class="flex items-center bg-gray-100 rounded-xl p-0.5 shrink-0" role="group" aria-label="Режим движения">
+          <button
+            id="mode-live-btn"
+            type="button"
+            class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#1A73E8] text-white shadow-sm transition cursor-pointer"
+          >
+            По расписанию
+          </button>
+          <button
+            id="mode-demo-btn"
+            type="button"
+            class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-gray-600 hover:text-[#111827] transition cursor-pointer"
+          >
+            Демо
+          </button>
+        </div>
+
+        <!-- Элементы управления для режима Демо -->
+        <div id="demo-controls" class="hidden flex items-center gap-2">
+          <button
+            id="map-play-btn"
+            type="button"
+            class="w-8 h-8 rounded-full bg-[#D1121D] hover:bg-[#A80E17] text-white flex items-center justify-center shrink-0 shadow-sm transition cursor-pointer"
+            title="Старт / Пауза"
+            aria-label="Старт / Пауза"
+          >
+            <svg id="icon-pause" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+            <svg id="icon-play" class="w-3.5 h-3.5 hidden ml-0.5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5v14l11-7z"></path>
+            </svg>
+          </button>
+
+          <button
+            id="map-restart-btn"
+            type="button"
+            class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center shrink-0 transition cursor-pointer"
+            title="Начать сначала"
+            aria-label="Начать сначала"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+          </button>
+
+          <div class="flex items-center gap-1" role="group" aria-label="Скорость">
+            <button type="button" data-speed="1" class="speed-btn px-2 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer">1x</button>
+            <button type="button" data-speed="2" class="speed-btn px-2 py-1 rounded-md text-[11px] font-bold bg-[#111827] text-white cursor-pointer">2x</button>
+            <button type="button" data-speed="5" class="speed-btn px-2 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer">5x</button>
+            <button type="button" data-speed="10" class="speed-btn px-2 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer">10x</button>
+          </div>
+        </div>
+
+        <div class="h-6 w-px bg-gray-200 hidden sm:block"></div>
+
+        <!-- Живой индикатор прогресса и дистанции -->
+        <div class="flex items-center gap-2 text-xs font-semibold text-gray-700 min-w-[115px]">
+          <span id="hud-pct" class="font-extrabold text-[#1A73E8] tabular-nums">0%</span>
+          <span class="text-gray-300">•</span>
+          <span id="hud-km" class="text-gray-600 tabular-nums">0 / 0 км</span>
+        </div>
+      </div>
+
+      <!-- Баннер при выборе точки на карте -->
+      <div
+        id="pick-banner"
+        class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-[450] bg-[#111827] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-3 whitespace-nowrap"
+      >
+        <span id="pick-banner-text">Нажмите на карту для выбора точки</span>
+        <button
+          id="btn-cancel-pick"
+          type="button"
+          class="text-red-300 hover:text-white underline text-xs font-bold cursor-pointer"
+        >
+          Отмена
+        </button>
+      </div>
+    </section>
+
+    <!-- ПРАВАЯ ЧАСТЬ: КЛИЕНТСКАЯ КАРТОЧКА -->
+    <aside
+      id="client-panel"
+      class="w-full lg:w-[30%] lg:max-w-[390px] flex-1 lg:flex-none bg-white border-t lg:border-t-0 lg:border-l border-gray-200 overflow-y-auto clean-scroll p-5 sm:p-6 flex flex-col gap-5 z-20"
+    >
+      <!-- Номер заказа и статус -->
+      <div class="flex items-center justify-between gap-2">
+        <span
+          id="view-order-id"
+          class="inline-flex items-center px-3 py-1 rounded-lg bg-gray-100 text-[#111827] text-xs font-bold tracking-wide"
+        >
+          № 1645-99
+        </span>
+        <span
+          id="view-status-pill"
+          class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-[#D1121D]"
+        >
+          <span id="view-status-dot" class="w-2 h-2 rounded-full bg-[#D1121D] pulse-dot"></span>
+          <span id="view-status-text">В пути</span>
+        </span>
+      </div>
+
+      <!-- Получатель -->
+      <div class="border-b border-gray-100 pb-4">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+          Получатель
+        </p>
+        <p id="view-recipient" class="text-base font-bold text-[#111827] leading-snug">
+          ТОО «Казахстан Групп»
+        </p>
+      </div>
+
+      <!-- Таймлайн маршрута A -> Б -->
+      <div class="space-y-4 border-b border-gray-100 pb-4">
+        <div class="flex gap-3">
+          <div class="flex flex-col items-center pt-0.5">
+            <span class="w-6 h-6 rounded-full bg-[#111827] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              A
+            </span>
+            <span class="w-0.5 flex-1 bg-gray-200 my-1 min-h-[24px]"></span>
+          </div>
+          <div class="min-w-0">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+              Откуда (А)
+            </p>
+            <p id="view-from" class="text-sm font-semibold text-[#111827] leading-snug">
+              с. Шетпе, Мангистауская обл.
+            </p>
+            <p id="view-from-coords" class="text-[11px] text-gray-400 mt-0.5 font-mono">
+              44.140556, 52.143611
+            </p>
+          </div>
+        </div>
+
+        <div class="flex gap-3">
+          <div class="flex flex-col items-center pt-0.5">
+            <span class="w-6 h-6 rounded-full bg-[#D1121D] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              B
+            </span>
+          </div>
+          <div class="min-w-0">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+              Куда (Б)
+            </p>
+            <p id="view-to" class="text-sm font-semibold text-[#111827] leading-snug">
+              г. Актау, 20 мкр., д. 12/1
+            </p>
+            <p id="view-to-coords" class="text-[11px] text-gray-400 mt-0.5 font-mono">
+              43.682259, 51.142140
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Время отправки и прибытия -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[#111827] text-white text-xs">
+          <span class="text-gray-300 font-medium">Текущее время</span>
+          <span id="view-live-clock" class="font-mono font-bold tracking-wider tabular-nums">--:--:--</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-gray-50 rounded-xl p-3 border border-gray-100">
+            <p class="text-[11px] font-semibold text-gray-400 mb-0.5">Отправка</p>
+            <p id="view-departure" class="text-base font-bold text-[#111827] tabular-nums">09:00</p>
+          </div>
+          <div class="bg-gray-50 rounded-xl p-3 border border-gray-100">
+            <p class="text-[11px] font-semibold text-gray-400 mb-0.5">Прибытие</p>
+            <p id="view-arrival" class="text-base font-bold text-[#111827] tabular-nums">11:30</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Прогресс -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-xs font-semibold">
+          <span class="text-gray-600">
+            Пройдено: <span id="view-progress-pct" class="text-[#111827] font-bold tabular-nums">0%</span>
+          </span>
+          <span id="view-distance" class="text-gray-400 tabular-nums">Расчёт...</span>
+        </div>
+        <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+          <div
+            id="view-progress-bar"
+            class="h-full bg-[#1A73E8] rounded-full transition-all duration-100"
+            style="width: 0%"
+          ></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-gray-500">
+          <span id="view-route-type">Маршрут по дорогам</span>
+          <span id="view-eta" class="font-semibold text-gray-700">В движении</span>
+        </div>
+      </div>
+
+      <!-- Примечание -->
+      <div id="view-note-box" class="bg-amber-50 border border-amber-200/80 rounded-xl p-3.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+            Информация
+          </p>
+          <button
+            id="btn-inline-edit-note"
+            type="button"
+            class="text-[11px] font-semibold text-amber-900 hover:text-[#D1121D] underline cursor-pointer"
+          >
+            Изменить
+          </button>
+        </div>
+        <p id="view-note" class="text-xs text-amber-950 leading-relaxed whitespace-pre-line"></p>
+        <div id="inline-note-editor" class="hidden space-y-2">
+          <textarea
+            id="inline-note-textarea"
+            rows="4"
+            placeholder="Введите или вставьте информацию для клиента..."
+            class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs text-[#111827] focus:ring-2 focus:ring-amber-400/40 focus:border-amber-500 outline-none resize-y"
+          ></textarea>
+          <div class="flex items-center gap-2 justify-end">
+            <button
+              id="btn-inline-cancel-note"
+              type="button"
+              class="px-3 py-1.5 rounded-lg bg-white border border-amber-200 text-amber-900 hover:bg-amber-100 text-[11px] font-semibold cursor-pointer"
+            >
+              Отмена
+            </button>
+            <button
+              id="btn-inline-save-note"
+              type="button"
+              class="px-3 py-1.5 rounded-lg bg-[#D1121D] hover:bg-[#A80E17] text-white text-[11px] font-bold shadow-sm cursor-pointer"
+            >
+              Сохранить
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Фото / документ -->
+      <div id="view-image-box" class="hidden space-y-2">
+        <div class="flex items-center justify-between">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+            Фото / документ
+          </p>
+          <button
+            id="btn-open-lightbox"
+            type="button"
+            class="text-[11px] font-semibold text-[#1A73E8] hover:underline cursor-pointer"
+          >
+            Открыть полностью
+          </button>
+        </div>
+        <div
+          id="view-image-wrap"
+          class="rounded-xl overflow-hidden border border-gray-200 bg-gray-50 cursor-zoom-in group relative"
+        >
+          <img
+            id="view-image"
+            src=""
+            alt="Прикреплённое изображение"
+            class="w-full h-44 object-cover transition duration-200 group-hover:scale-[1.02]"
+            onerror="this.src='https://placehold.co/600x360/f3f4f6/6b7280?text=Не+удалось+загрузить+фото'"
+          />
+        </div>
+        <p id="view-image-caption" class="hidden text-xs text-gray-600 leading-relaxed whitespace-pre-line bg-gray-50 border border-gray-200 rounded-xl px-3 py-2"></p>
+      </div>
+    </aside>
+
+    <!-- ПРАВАЯ ЧАСТЬ: АДМИН-ПАНЕЛЬ -->
+    <aside
+      id="admin-panel"
+      class="hidden w-full lg:w-[30%] lg:max-w-[390px] flex-1 lg:flex-none bg-white border-t lg:border-t-0 lg:border-l border-gray-200 flex flex-col min-h-0 z-20"
+    >
+      <div class="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between shrink-0 bg-gray-50/70">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#D1121D]"></span>
+          <h2 class="text-sm font-bold text-[#111827]">Админ-панель</h2>
+        </div>
+        <button
+          id="btn-exit-admin"
+          type="button"
+          class="px-3 py-1 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-xs font-semibold text-gray-700 cursor-pointer"
+        >
+          Вид клиента
+        </button>
+      </div>
+
+      <!-- Вкладки админки -->
+      <div class="flex border-b border-gray-200 shrink-0 px-2 bg-white">
+        <button
+          type="button"
+          data-tab="tab-data"
+          class="admin-tab-btn flex-1 py-2.5 text-xs font-bold border-b-2 border-[#D1121D] text-[#D1121D] cursor-pointer"
+        >
+          Данные
+        </button>
+        <button
+          type="button"
+          data-tab="tab-route"
+          class="admin-tab-btn flex-1 py-2.5 text-xs font-bold border-b-2 border-transparent text-gray-500 hover:text-gray-800 cursor-pointer"
+        >
+          Маршрут
+        </button>
+        <button
+          type="button"
+          data-tab="tab-motion"
+          class="admin-tab-btn flex-1 py-2.5 text-xs font-bold border-b-2 border-transparent text-gray-500 hover:text-gray-800 cursor-pointer"
+        >
+          Движение
+        </button>
+      </div>
+
+      <!-- Содержимое вкладок -->
+      <div class="flex-1 overflow-y-auto clean-scroll p-5 space-y-4">
+        <!-- ВКЛАДКА 1: ДАННЫЕ -->
+        <div id="tab-data" class="admin-tab-content space-y-3.5">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="inp-id" class="block text-xs font-bold text-gray-700 mb-1">ID заказа</label>
+              <input
+                id="inp-id"
+                type="text"
+                class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+              />
+            </div>
+            <div>
+              <label for="inp-status" class="block text-xs font-bold text-gray-700 mb-1">Статус</label>
+              <select
+                id="inp-status"
+                class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm bg-white focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+              >
+                <option value="Подготовка">Подготовка</option>
+                <option value="В пути">В пути</option>
+                <option value="На КПП">На КПП</option>
+                <option value="Доставлено">Доставлено</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="inp-recipient" class="block text-xs font-bold text-gray-700 mb-1">Получатель</label>
+            <input
+              id="inp-recipient"
+              type="text"
+              class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="inp-departure" class="block text-xs font-bold text-gray-700 mb-1">Отправка</label>
+              <input
+                id="inp-departure"
+                type="time"
+                class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+              />
+            </div>
+            <div>
+              <label for="inp-arrival" class="block text-xs font-bold text-gray-700 mb-1">Прибытие</label>
+              <input
+                id="inp-arrival"
+                type="time"
+                class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label for="inp-note" class="block text-xs font-bold text-gray-700 mb-1">Информация / примечание</label>
+            <textarea
+              id="inp-note"
+              rows="3"
+              class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none resize-none"
+            ></textarea>
+          </div>
+
+          <div>
+            <label for="inp-image-url" class="block text-xs font-bold text-gray-700 mb-1">Ссылка на картинку (URL)</label>
+            <input
+              id="inp-image-url"
+              type="url"
+              placeholder="https://i.ibb.co/..."
+              class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+            />
+            <p class="text-[11px] text-gray-400 mt-1">Оставьте пустым, чтобы скрыть блок с фото.</p>
+          </div>
+
+          <div>
+            <label for="inp-image-caption" class="block text-xs font-bold text-gray-700 mb-1">Текст / подпись к картинке (видит клиент)</label>
+            <textarea
+              id="inp-image-caption"
+              rows="2"
+              placeholder="Например: Пломба №4821 проверена, груз принят..."
+              class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none resize-none"
+            ></textarea>
+            <p class="text-[11px] text-gray-400 mt-1">Меняется только в админ-панели. У клиента отображается только готовый текст.</p>
+          </div>
+        </div>
+
+        <!-- ВКЛАДКА 2: МАРШРУТ -->
+        <div id="tab-route" class="admin-tab-content hidden space-y-4">
+          <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-[#111827]">Точка А (Откуда)</span>
+              <button
+                id="btn-pick-a"
+                type="button"
+                class="px-2.5 py-1 rounded-lg bg-[#111827] hover:bg-[#D1121D] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                Выбрать на карте
+              </button>
+            </div>
+            <select
+              id="preset-a"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs outline-none"
+            >
+              <option value="">— Выбрать город —</option>
+            </select>
+            <input
+              id="inp-from"
+              type="text"
+              placeholder="Название точки А"
+              class="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-xs outline-none"
+            />
+            <div class="grid grid-cols-2 gap-2">
+              <input id="inp-a-lat" type="number" step="0.000001" placeholder="Широта" class="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-mono outline-none" />
+              <input id="inp-a-lng" type="number" step="0.000001" placeholder="Долгота" class="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-mono outline-none" />
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-[#D1121D]">Точка Б (Куда)</span>
+              <button
+                id="btn-pick-b"
+                type="button"
+                class="px-2.5 py-1 rounded-lg bg-[#D1121D] hover:bg-[#A80E17] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                Выбрать на карте
+              </button>
+            </div>
+            <select
+              id="preset-b"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs outline-none"
+            >
+              <option value="">— Выбрать город —</option>
+            </select>
+            <input
+              id="inp-to"
+              type="text"
+              placeholder="Название точки Б"
+              class="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-xs outline-none"
+            />
+            <div class="grid grid-cols-2 gap-2">
+              <input id="inp-b-lat" type="number" step="0.000001" placeholder="Широта" class="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-mono outline-none" />
+              <input id="inp-b-lng" type="number" step="0.000001" placeholder="Долгота" class="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-mono outline-none" />
+            </div>
+          </div>
+
+          <button
+            id="btn-fit-route"
+            type="button"
+            class="w-full py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#111827] text-xs font-bold cursor-pointer"
+          >
+            Показать маршрут на карте
+          </button>
+        </div>
+
+        <!-- ВКЛАДКА 3: ДВИЖЕНИЕ И ССЫЛКА -->
+        <div id="tab-motion" class="admin-tab-content hidden space-y-4">
+          <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-gray-700">Режим:</span>
+              <span id="admin-mode-label" class="font-semibold text-[#1A73E8]">По расписанию (Live)</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                id="admin-mode-live"
+                type="button"
+                class="py-2 rounded-lg bg-[#1A73E8] text-white text-xs font-bold transition shadow-sm cursor-pointer"
+              >
+                По расписанию
+              </button>
+              <button
+                id="admin-mode-demo"
+                type="button"
+                class="py-2 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 text-xs font-bold transition cursor-pointer"
+              >
+                Демо-просмотр
+              </button>
+            </div>
+            <button
+              id="btn-test-2min"
+              type="button"
+              class="w-full py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold cursor-pointer"
+            >
+              Задать рейс на +2 минуты (тест)
+            </button>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs font-bold text-gray-700">
+              <span>Позиция машинки</span>
+              <span id="admin-progress-pct" class="text-[#1A73E8] tabular-nums">0%</span>
+            </div>
+            <input id="inp-progress" type="range" min="0" max="100" step="0.5" value="0" class="g4s-slider" />
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button
+                id="btn-toggle-anim"
+                type="button"
+                class="py-2 rounded-lg bg-[#111827] hover:bg-[#D1121D] text-white text-xs font-bold cursor-pointer"
+              >
+                Пауза
+              </button>
+              <button
+                id="btn-sync-time"
+                type="button"
+                class="py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold cursor-pointer"
+              >
+                По времени
+              </button>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-gray-200 space-y-2">
+            <label for="inp-share-link" class="block text-xs font-bold text-gray-700">Ссылка для клиента</label>
+            <div class="flex gap-2">
+              <input
+                id="inp-share-link"
+                type="text"
+                readonly
+                class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-300 bg-gray-50 text-xs font-mono text-gray-700 outline-none"
+              />
+              <button
+                id="btn-copy-link"
+                type="button"
+                class="px-3.5 py-2 rounded-lg bg-[#1A73E8] hover:bg-blue-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+              >
+                Копировать
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Нижние кнопки сохранения -->
+      <div class="p-4 border-t border-gray-200 bg-gray-50/70 flex gap-2 shrink-0">
+        <button
+          id="btn-save"
+          type="button"
+          class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+        >
+          Сохранить
+        </button>
+        <button
+          id="btn-reset"
+          type="button"
+          class="px-4 py-2.5 rounded-xl bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-bold cursor-pointer"
+        >
+          Сброс
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- МОДАЛЬНОЕ ОКНО ПАРОЛЯ -->
+  <div
+    id="password-modal"
+    class="hidden fixed inset-0 z-[1050] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+  >
+    <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-sm p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[#D1121D] text-white font-extrabold text-xs flex items-center justify-center">
+            G4S
+          </div>
+          <h3 class="text-base font-bold text-[#111827]">Вход в админ-панель</h3>
+        </div>
+        <button
+          id="btn-close-modal"
+          type="button"
+          class="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-500 flex items-center justify-center cursor-pointer"
+          aria-label="Закрыть"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div>
+        <label for="inp-password" class="block text-xs font-semibold text-gray-600 mb-1.5">
+          Введите пароль администратора
+        </label>
+        <input
+          id="inp-password"
+          type="password"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:ring-2 focus:ring-[#1A73E8]/25 focus:border-[#1A73E8] outline-none"
+          placeholder="Пароль"
+          autocomplete="off"
+        />
+        <p id="password-error" class="hidden text-xs font-semibold text-[#D1121D] mt-1.5">
+          Неверный пароль. Попробуйте ещё раз.
+        </p>
+      </div>
+
+      <button
+        id="btn-submit-password"
+        type="button"
+        class="w-full py-2.5 rounded-xl bg-[#D1121D] hover:bg-[#A80E17] text-white text-sm font-bold transition shadow-sm cursor-pointer"
+      >
+        Войти
+      </button>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div
+    id="toast"
+    class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[1100] px-5 py-2.5 rounded-full bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-lg"
+  ></div>
+
+  <!-- МОДАЛЬНОЕ ОКНО ПРОСМОТРА КАРТИНКИ -->
+  <div
+    id="image-lightbox"
+    class="hidden fixed inset-0 z-[1200] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+  >
+    <button
+      id="btn-close-lightbox"
+      type="button"
+      class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-lg font-bold flex items-center justify-center transition cursor-pointer"
+      aria-label="Закрыть"
+    >
+      ✕
+    </button>
+    <img
+      id="lightbox-img"
+      src=""
+      alt="Просмотр изображения"
+      class="max-w-full max-h-[82vh] rounded-xl shadow-2xl object-contain"
+    />
+    <p
+      id="lightbox-caption"
+      class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 max-w-[90vw] px-4 py-2 rounded-xl bg-black/70 text-white text-xs sm:text-sm text-center backdrop-blur-sm"
+    ></p>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // =====================================================
+      // КОНСТАНТЫ
+      // =====================================================
+      const ADMIN_PASSWORD = 'fog';
+      const STORAGE_KEY = 'g4s_kz_delivery_gmaps_v3';
+      const KZ_BOUNDS = [[40.5, 46.5], [55.5, 87.5]];
+
+      const KZ_CITIES = [
+        { name: 'с. Шетпе, Мангистауская обл.', lat: 44.140556, lng: 52.143611 },
+        { name: 'г. Актау, 20 мкр., д. 12/1', lat: 43.682259, lng: 51.142140 },
+        { name: 'г. Алматы', lat: 43.240000, lng: 76.915000 },
+        { name: 'г. Астана', lat: 51.160523, lng: 71.470356 },
+        { name: 'г. Шымкент', lat: 42.341685, lng: 69.590101 },
+        { name: 'г. Атырау', lat: 47.094496, lng: 51.923837 },
+        { name: 'г. Актобе', lat: 50.283934, lng: 57.166978 },
+        { name: 'г. Караганда', lat: 49.804684, lng: 73.109383 }
+      ];
+
+      const DEFAULT_STATE = {
+        orderId: '1645-99',
+        recipient: 'ТОО «Казахстан Групп»',
+        status: 'В пути',
+        departure: '09:00',
+        arrival: '11:30',
+        note: 'Спецдоставка под охраной G4S. При получении необходимо предъявить документ, удостоверяющий личность.',
+        fromName: 'с. Шетпе, Мангистауская обл.',
+        fromLat: 44.140556,
+        fromLng: 52.143611,
+        toName: 'г. Актау, 20 мкр., д. 12/1',
+        toLat: 43.682259,
+        toLng: 51.142140,
+        imageUrl: 'https://i.ibb.co/nNn65VnD/photo-5260599583824355759-y.jpg',
+        imageCaption: '',
+        progress: 0
+      };
+
+      // =====================================================
+      // СОСТОЯНИЕ
+      // =====================================================
+      let state = loadState();
+      let isAdminOpen = false;
+      let isAuthenticated = false;
+      let pickMode = null;
+
+      // Дорожный маршрут (массив [lat, lng] и кумулятивные расстояния в метрах)
+      let routePoints = [];
+      let routeCumDist = [];
+      let totalRouteMeters = 0;
+
+      // Режим работы: 'live' (строго по расписанию) | 'demo' (ускоренный просмотр)
+      let movementMode = 'live';
+      let isPlaying = true;
+      let speedMultiplier = 2;
+      let animId = null;
+      let lastFrameTime = null;
+
+      // Карта и слои Google Maps
+      let map = null;
+      let tileLayers = {};
+      let activeLayerKey = 'roadmap';
+      let routeCasingLine = null;
+      let routeBgLine = null;
+      let routeProgressLine = null;
+      let markerA = null;
+      let markerB = null;
+      let truckMarker = null;
+      let currentAngle = 0;
+
+      // =====================================================
+      // УТИЛИТЫ
+      // =====================================================
+      function showToast(text, bgClass = 'bg-emerald-600') {
+        const el = document.getElementById('toast');
+        el.textContent = text;
+        el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-[1100] px-5 py-2.5 rounded-full text-white text-xs sm:text-sm font-bold shadow-lg ${bgClass}`;
+        el.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => el.classList.add('hidden'), 2600);
+      }
+
+      function encodeStateToHash(data) {
+        try {
+          const bytes = new TextEncoder().encode(JSON.stringify(data));
+          let binary = '';
+          bytes.forEach((b) => { binary += String.fromCharCode(b); });
+          return 'data=' + encodeURIComponent(btoa(binary));
+        } catch (err) {
+          return '';
+        }
+      }
+
+      function decodeStateFromHash() {
+        try {
+          const hash = window.location.hash || '';
+          if (!hash.includes('data=')) return null;
+          const raw = decodeURIComponent(hash.split('data=')[1].split('&')[0]);
+          const binary = atob(raw);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          const parsed = JSON.parse(new TextDecoder().decode(bytes));
+          if (parsed && typeof parsed === 'object') return { ...DEFAULT_STATE, ...parsed };
+        } catch (err) {
+          console.warn(err);
+        }
+        return null;
+      }
+
+      function loadState() {
+        const params = new URLSearchParams(window.location.search);
+        const userId = params.get('user');
+        if (userId) {
+          try {
+            const byId = localStorage.getItem(`g4s_order_${userId}`);
+            if (byId) return { ...DEFAULT_STATE, ...JSON.parse(byId) };
+          } catch (err) {
+            console.warn(err);
+          }
+          return { ...DEFAULT_STATE, orderId: userId };
+        }
+        const fromHash = decodeStateFromHash();
+        if (fromHash) return fromHash;
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) return { ...DEFAULT_STATE, ...JSON.parse(saved) };
+        } catch (err) {
+          console.warn(err);
+        }
+        return { ...DEFAULT_STATE };
+      }
+
+      function saveStateToStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          if (state.orderId) {
+            localStorage.setItem(`g4s_order_${state.orderId.trim()}`, JSON.stringify(state));
+          }
+        } catch (err) {
+          console.warn(err);
+        }
+      }
+
+      function haversineMeters(lat1, lng1, lat2, lng2) {
+        const R = 6371000;
+        const dLat = ((lat2 - lat1) * Math.PI) / 180;
+        const dLng = ((lng2 - lng1) * Math.PI) / 180;
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos((lat1 * Math.PI) / 180) *
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLng / 2) *
+            Math.sin(dLng / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function calcBearing(lat1, lng1, lat2, lng2) {
+        const rad = Math.PI / 180;
+        const dLng = (lng2 - lng1) * rad;
+        const y = Math.sin(dLng) * Math.cos(lat2 * rad);
+        const x =
+          Math.cos(lat1 * rad) * Math.sin(lat2 * rad) -
+          Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos(dLng);
+        return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+      }
+
+      function lerpAngle(fromDeg, toDeg, t) {
+        let diff = ((toDeg - fromDeg + 540) % 360) - 180;
+        return (fromDeg + diff * t + 360) % 360;
+      }
+
+      function buildShareUrl() {
+        const base = window.location.href.split('#')[0].split('?')[0];
+        const id = encodeURIComponent((state.orderId || '1645-99').trim());
+        return `${base}?user=${id}`;
+      }
+
+      // Парсинг времени отправки и прибытия (поддержка HH:MM и ночных рейсов)
+      function getScheduleTimestamps() {
+        const now = new Date();
+        const [dH, dM] = (state.departure || '09:00').split(':').map(Number);
+        const [aH, aM] = (state.arrival || '11:30').split(':').map(Number);
+
+        const start = new Date(now);
+        start.setHours(Number.isFinite(dH) ? dH : 9, Number.isFinite(dM) ? dM : 0, 0, 0);
+
+        const end = new Date(now);
+        end.setHours(Number.isFinite(aH) ? aH : 11, Number.isFinite(aM) ? aM : 30, 0, 0);
+
+        // Если прибытие раньше или равно отправке — считаем ночной рейс на следующий день
+        if (end.getTime() <= start.getTime()) {
+          end.setDate(end.getDate() + 1);
+        }
+
+        return { nowMs: now.getTime(), startMs: start.getTime(), endMs: end.getTime() };
+      }
+
+      function formatHMS(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+        const s = String(totalSec % 60).padStart(2, '0');
+        return `${h}:${m}:${s}`;
+      }
+
+      function formatClock(ms) {
+        const d = new Date(ms);
+        return [
+          String(d.getHours()).padStart(2, '0'),
+          String(d.getMinutes()).padStart(2, '0'),
+          String(d.getSeconds()).padStart(2, '0')
+        ].join(':');
+      }
+
+      // =====================================================
+      // КАРТА GOOGLE MAPS (Схема / Спутник / Рельеф)
+      // =====================================================
+      function initMap() {
+        map = L.map('map', {
+          center: [43.91, 51.64],
+          zoom: 9,
+          zoomControl: true,
+          scrollWheelZoom: true
+        });
+
+        // Настоящие тайлы Google Maps на русском языке
+        tileLayers = {
+          roadmap: L.tileLayer('https://mt1.google.com/vt/lyrs=m&hl=ru&x={x}&y={y}&z={z}', {
+            maxZoom: 20,
+            detectRetina: true,
+            subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+            attribution: '&copy; Google Maps'
+          }),
+          satellite: L.tileLayer('https://mt1.google.com/vt/lyrs=y&hl=ru&x={x}&y={y}&z={z}', {
+            maxZoom: 20,
+            detectRetina: true,
+            subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+            attribution: '&copy; Google Maps'
+          }),
+          terrain: L.tileLayer('https://mt1.google.com/vt/lyrs=p&hl=ru&x={x}&y={y}&z={z}', {
+            maxZoom: 20,
+            detectRetina: true,
+            subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+            attribution: '&copy; Google Maps'
+          })
+        };
+
+        tileLayers.roadmap.addTo(map);
+
+        map.on('click', (e) => {
+          if (!pickMode) return;
+          const lat = Number(e.latlng.lat.toFixed(6));
+          const lng = Number(e.latlng.lng.toFixed(6));
+
+          if (pickMode === 'A') {
+            state.fromLat = lat;
+            state.fromLng = lng;
+            document.getElementById('inp-a-lat').value = lat;
+            document.getElementById('inp-a-lng').value = lng;
+            showToast(`Точка А: ${lat}, ${lng}`);
+          } else if (pickMode === 'B') {
+            state.toLat = lat;
+            state.toLng = lng;
+            document.getElementById('inp-b-lat').value = lat;
+            document.getElementById('inp-b-lng').value = lng;
+            showToast(`Точка Б: ${lat}, ${lng}`);
+          }
+
+          stopPicking();
+          fetchAndDrawRoute(true);
+        });
+      }
+
+      function switchMapLayer(layerKey) {
+        if (!tileLayers[layerKey] || layerKey === activeLayerKey) return;
+        map.removeLayer(tileLayers[activeLayerKey]);
+        tileLayers[layerKey].addTo(map);
+        activeLayerKey = layerKey;
+
+        document.querySelectorAll('.map-layer-btn').forEach((btn) => {
+          const isActive = btn.getAttribute('data-layer') === layerKey;
+          btn.className = isActive
+            ? 'map-layer-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1A73E8] text-white transition cursor-pointer'
+            : 'map-layer-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700 hover:bg-gray-100 transition cursor-pointer';
+        });
+      }
+
+      // =====================================================
+      // МАРШРУТ, МАРКЕРЫ И МАШИНКА G4S
+      // =====================================================
+      function fitKazakhstan() {
+        if (!map) return;
+        map.fitBounds(KZ_BOUNDS, { padding: [24, 24], animate: true });
+      }
+
+      function fitRoute() {
+        if (!map) return;
+        if (routePoints.length >= 2) {
+          map.fitBounds(L.latLngBounds(routePoints), { padding: [48, 48], animate: true });
+        } else {
+          map.fitBounds(
+            [
+              [state.fromLat, state.fromLng],
+              [state.toLat, state.toLng]
+            ],
+            { padding: [48, 48], animate: true }
+          );
+        }
+      }
+
+      function createPointIcon(label, bgColor) {
+        return L.divIcon({
+          className: '',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          html: `<div style="width:30px;height:30px;border-radius:9999px;background:${bgColor};color:#fff;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">${label}</div>`
+        });
+      }
+
+      function createTruckIcon(angleDeg) {
+        return L.divIcon({
+          className: '',
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+          html: `<div style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;transform:rotate(${angleDeg}deg);transform-origin:center center;filter:drop-shadow(0 4px 6px rgba(0,0,0,0.35));">
+            <svg width="26" height="40" viewBox="0 0 26 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="2" y="2" width="22" height="36" rx="5" fill="#111827" stroke="#FFFFFF" stroke-width="1.8"/>
+              <rect x="4" y="6" width="18" height="8" rx="2.5" fill="#38BDF8"/>
+              <rect x="4" y="16" width="18" height="19" rx="2" fill="#FFFFFF"/>
+              <rect x="4" y="21" width="18" height="6" fill="#D1121D"/>
+              <text x="13" y="25.5" text-anchor="middle" fill="#FFFFFF" font-family="Inter,sans-serif" font-size="4.8" font-weight="800">G4S</text>
+              <rect x="3" y="1.5" width="5" height="2" rx="1" fill="#FDE047"/>
+              <rect x="18" y="1.5" width="5" height="2" rx="1" fill="#FDE047"/>
+            </svg>
+          </div>`
+        });
+      }
+
+      function computeRouteDistances() {
+        routeCumDist = [0];
+        totalRouteMeters = 0;
+        for (let i = 1; i < routePoints.length; i++) {
+          const d = haversineMeters(
+            routePoints[i - 1][0],
+            routePoints[i - 1][1],
+            routePoints[i][0],
+            routePoints[i][1]
+          );
+          totalRouteMeters += d;
+          routeCumDist.push(totalRouteMeters);
+        }
+      }
+
+      function getPointAlongRoute(pct) {
+        if (routePoints.length === 0) {
+          return { lat: state.fromLat, lng: state.fromLng, angle: currentAngle, index: 0 };
+        }
+        if (routePoints.length === 1 || totalRouteMeters === 0) {
+          return { lat: routePoints[0][0], lng: routePoints[0][1], angle: currentAngle, index: 0 };
+        }
+
+        const clamped = Math.max(0, Math.min(100, pct));
+        const targetDist = (clamped / 100) * totalRouteMeters;
+
+        let idx = 0;
+        for (let i = 1; i < routeCumDist.length; i++) {
+          if (routeCumDist[i] >= targetDist) {
+            idx = i - 1;
+            break;
+          }
+          idx = i - 1;
+        }
+
+        const p1 = routePoints[idx];
+        const p2 = routePoints[Math.min(idx + 1, routePoints.length - 1)];
+        const segStart = routeCumDist[idx];
+        const segEnd = routeCumDist[Math.min(idx + 1, routeCumDist.length - 1)];
+        const segLen = segEnd - segStart;
+        const t = segLen > 0 ? (targetDist - segStart) / segLen : 0;
+
+        const lat = p1[0] + (p2[0] - p1[0]) * t;
+        const lng = p1[1] + (p2[1] - p1[1]) * t;
+        const angle = segLen > 0 ? calcBearing(p1[0], p1[1], p2[0], p2[1]) : currentAngle;
+
+        return { lat, lng, angle, index: idx };
+      }
+
+      function updateTruckPosition(snapAngle = false) {
+        if (!map || routePoints.length === 0) return;
+        const pos = getPointAlongRoute(state.progress);
+        currentAngle = snapAngle ? pos.angle : lerpAngle(currentAngle, pos.angle, 0.2);
+
+        if (!truckMarker) {
+          truckMarker = L.marker([pos.lat, pos.lng], {
+            icon: createTruckIcon(currentAngle),
+            zIndexOffset: 1000
+          }).addTo(map);
+        } else {
+          truckMarker.setLatLng([pos.lat, pos.lng]);
+          truckMarker.setIcon(createTruckIcon(currentAngle));
+        }
+
+        const completedPts = routePoints.slice(0, pos.index + 1);
+        completedPts.push([pos.lat, pos.lng]);
+        if (routeProgressLine) {
+          routeProgressLine.setLatLngs(completedPts);
+        }
+      }
+
+      function drawRouteLayers(shouldFit) {
+        if (!map) return;
+
+        if (routeCasingLine) map.removeLayer(routeCasingLine);
+        if (routeBgLine) map.removeLayer(routeBgLine);
+        if (routeProgressLine) map.removeLayer(routeProgressLine);
+        if (markerA) map.removeLayer(markerA);
+        if (markerB) map.removeLayer(markerB);
+
+        routeCasingLine = L.polyline(routePoints, {
+          color: '#FFFFFF',
+          weight: 9,
+          opacity: 0.9,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(map);
+
+        routeBgLine = L.polyline(routePoints, {
+          color: '#93C5FD',
+          weight: 5,
+          opacity: 0.95,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(map);
+
+        routeProgressLine = L.polyline([routePoints[0]], {
+          color: '#1A73E8',
+          weight: 5.5,
+          opacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(map);
+
+        markerA = L.marker([state.fromLat, state.fromLng], {
+          icon: createPointIcon('A', '#111827')
+        }).addTo(map);
+
+        markerB = L.marker([state.toLat, state.toLng], {
+          icon: createPointIcon('B', '#D1121D')
+        }).addTo(map);
+
+        updateTruckPosition(true);
+        if (shouldFit) fitRoute();
+      }
+
+      async function fetchAndDrawRoute(shouldFit = true) {
+        const routeTypeEl = document.getElementById('view-route-type');
+        const url = `https://router.project-osrm.org/route/v1/driving/${state.fromLng},${state.fromLat};${state.toLng},${state.toLat}?overview=full&geometries=geojson`;
+
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('OSRM error');
+          const data = await res.json();
+          if (data && data.routes && data.routes[0] && data.routes[0].geometry) {
+            routePoints = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+            if (routeTypeEl) routeTypeEl.textContent = 'Маршрут по дорогам (OSRM)';
+          } else {
+            throw new Error('Empty route');
+          }
+        } catch (err) {
+          // Запасная плавная линия по прямой, если OSRM недоступен
+          const steps = 60;
+          routePoints = [];
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            routePoints.push([
+              state.fromLat + (state.toLat - state.fromLat) * t,
+              state.fromLng + (state.toLng - state.fromLng) * t
+            ]);
+          }
+          if (routeTypeEl) routeTypeEl.textContent = 'Прямой маршрут';
+        }
+
+        computeRouteDistances();
+        drawRouteLayers(shouldFit);
+        updateUI();
+      }
+
+      // =====================================================
+      // АНИМАЦИЯ: ПО РАСПИСАНИЮ (LIVE) И ДЕМО-РЕЖИМ
+      // =====================================================
+      function updateModeUI() {
+        const isLive = movementMode === 'live';
+        const liveBtn = document.getElementById('mode-live-btn');
+        const demoBtn = document.getElementById('mode-demo-btn');
+        const demoControls = document.getElementById('demo-controls');
+        const adminLiveBtn = document.getElementById('admin-mode-live');
+        const adminDemoBtn = document.getElementById('admin-mode-demo');
+        const adminModeLabel = document.getElementById('admin-mode-label');
+
+        if (isLive) {
+          liveBtn.className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#1A73E8] text-white shadow-sm transition cursor-pointer';
+          demoBtn.className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-gray-600 hover:text-[#111827] transition cursor-pointer';
+          demoControls.classList.add('hidden');
+          adminLiveBtn.className = 'py-2 rounded-lg bg-[#1A73E8] text-white text-xs font-bold transition shadow-sm cursor-pointer';
+          adminDemoBtn.className = 'py-2 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 text-xs font-bold transition cursor-pointer';
+          adminModeLabel.textContent = 'По расписанию (Live)';
+        } else {
+          demoBtn.className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#D1121D] text-white shadow-sm transition cursor-pointer';
+          liveBtn.className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-gray-600 hover:text-[#111827] transition cursor-pointer';
+          demoControls.classList.remove('hidden');
+          adminDemoBtn.className = 'py-2 rounded-lg bg-[#D1121D] text-white text-xs font-bold transition shadow-sm cursor-pointer';
+          adminLiveBtn.className = 'py-2 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 text-xs font-bold transition cursor-pointer';
+          adminModeLabel.textContent = 'Демо-просмотр';
+        }
+      }
+
+      function setMovementMode(mode) {
+        movementMode = mode;
+        updateModeUI();
+        if (animId) cancelAnimationFrame(animId);
+        lastFrameTime = null;
+        if (mode === 'live') {
+          isPlaying = true;
+          animId = requestAnimationFrame(animationLoop);
+        } else {
+          updatePlayButtonsUI();
+          if (isPlaying) animId = requestAnimationFrame(animationLoop);
+        }
+      }
+
+      function updatePlayButtonsUI() {
+        const iconPause = document.getElementById('icon-pause');
+        const iconPlay = document.getElementById('icon-play');
+        const adminBtn = document.getElementById('btn-toggle-anim');
+
+        if (isPlaying) {
+          iconPause.classList.remove('hidden');
+          iconPlay.classList.add('hidden');
+          adminBtn.textContent = 'Пауза';
+        } else {
+          iconPause.classList.add('hidden');
+          iconPlay.classList.remove('hidden');
+          adminBtn.textContent = 'Поехали';
+        }
+      }
+
+      function animationLoop(ts) {
+        const sched = getScheduleTimestamps();
+        const clockEl = document.getElementById('view-live-clock');
+        if (clockEl) clockEl.textContent = formatClock(sched.nowMs);
+
+        if (movementMode === 'live') {
+          const totalDuration = sched.endMs - sched.startMs;
+          if (sched.nowMs < sched.startMs) {
+            state.progress = 0;
+            if (state.status !== 'На КПП') state.status = 'Подготовка';
+          } else if (sched.nowMs >= sched.endMs) {
+            state.progress = 100;
+            state.status = 'Доставлено';
+          } else {
+            state.progress = Math.max(0, Math.min(100, ((sched.nowMs - sched.startMs) / totalDuration) * 100));
+            if (state.status !== 'На КПП') state.status = 'В пути';
+          }
+          updateTruckPosition();
+          updateUI(sched);
+          animId = requestAnimationFrame(animationLoop);
+          return;
+        }
+
+        // Режим ДЕМО
+        if (!isPlaying) return;
+        if (lastFrameTime === null) lastFrameTime = ts;
+        const dt = Math.min(0.1, (ts - lastFrameTime) / 1000);
+        lastFrameTime = ts;
+
+        state.progress += dt * 3.5 * speedMultiplier;
+
+        if (state.progress >= 100) {
+          state.progress = 100;
+          state.status = 'Доставлено';
+          updateTruckPosition();
+          updateUI(sched);
+          pauseDrive();
+          showToast('Демо: доставлено в точку Б!');
+          return;
+        }
+
+        updateTruckPosition();
+        updateUI(sched);
+        animId = requestAnimationFrame(animationLoop);
+      }
+
+      function startDrive() {
+        if (movementMode === 'live') {
+          setMovementMode('demo');
+        }
+        if (state.progress >= 100) {
+          state.progress = 0;
+          state.status = 'В пути';
+        }
+        isPlaying = true;
+        lastFrameTime = null;
+        updatePlayButtonsUI();
+        animId = requestAnimationFrame(animationLoop);
+      }
+
+      function pauseDrive() {
+        isPlaying = false;
+        lastFrameTime = null;
+        if (animId) cancelAnimationFrame(animId);
+        updatePlayButtonsUI();
+      }
+
+      function restartDrive() {
+        movementMode = 'demo';
+        updateModeUI();
+        state.progress = 0;
+        state.status = 'В пути';
+        updateTruckPosition(true);
+        updateUI();
+        startDrive();
+      }
+
+      // =====================================================
+      // ОБНОВЛЕНИЕ ИНТЕРФЕЙСА
+      // =====================================================
+      function updateUI(schedOverride) {
+        const sched = schedOverride || getScheduleTimestamps();
+        document.getElementById('view-order-id').textContent = `№ ${state.orderId || '—'}`;
+        document.getElementById('view-recipient').textContent = state.recipient || '—';
+        document.getElementById('view-status-text').textContent = state.status;
+        document.getElementById('view-from').textContent = state.fromName || '—';
+        document.getElementById('view-from-coords').textContent = `${state.fromLat.toFixed(6)}, ${state.fromLng.toFixed(6)}`;
+        document.getElementById('view-to').textContent = state.toName || '—';
+        document.getElementById('view-to-coords').textContent = `${state.toLat.toFixed(6)}, ${state.toLng.toFixed(6)}`;
+        document.getElementById('view-departure').textContent = state.departure || '--:--';
+        document.getElementById('view-arrival').textContent = state.arrival || '--:--';
+
+        const clockEl = document.getElementById('view-live-clock');
+        if (clockEl) clockEl.textContent = formatClock(sched.nowMs);
+
+        const pct = Math.round(state.progress);
+        document.getElementById('view-progress-pct').textContent = `${pct}%`;
+        document.getElementById('view-progress-bar').style.width = `${state.progress}%`;
+        document.getElementById('admin-progress-pct').textContent = `${pct}%`;
+        document.getElementById('inp-progress').value = state.progress;
+
+        const totalKm = totalRouteMeters / 1000;
+        const doneKm = (totalKm * state.progress) / 100;
+        document.getElementById('hud-pct').textContent = `${pct}%`;
+        document.getElementById('hud-km').textContent = `${doneKm.toFixed(1)} / ${totalKm.toFixed(1)} км`;
+        document.getElementById('view-distance').textContent = `${totalKm.toFixed(1)} км`;
+
+        const etaEl = document.getElementById('view-eta');
+        if (movementMode === 'live') {
+          if (sched.nowMs < sched.startMs) {
+            etaEl.textContent = `До отправки: ${formatHMS(sched.startMs - sched.nowMs)}`;
+          } else if (sched.nowMs >= sched.endMs) {
+            etaEl.textContent = 'Доставлено';
+          } else {
+            etaEl.textContent = `Осталось: ${formatHMS(sched.endMs - sched.nowMs)}`;
+          }
+        } else {
+          if (state.progress >= 100) etaEl.textContent = 'Демо завершено';
+          else if (isPlaying) etaEl.textContent = `Демо (${speedMultiplier}x)`;
+          else etaEl.textContent = 'Демо на паузе';
+        }
+
+        const pill = document.getElementById('view-status-pill');
+        const dot = document.getElementById('view-status-dot');
+        if (state.status === 'Доставлено') {
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700';
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        } else if (state.status === 'Подготовка') {
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700';
+          dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        } else if (state.status === 'На КПП') {
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700';
+          dot.className = 'w-2 h-2 rounded-full bg-blue-500 pulse-dot';
+        } else {
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-[#D1121D]';
+          dot.className = 'w-2 h-2 rounded-full bg-[#D1121D] pulse-dot';
+        }
+
+        const noteBox = document.getElementById('view-note-box');
+        const noteText = (state.note || '').trim();
+        const noteEl = document.getElementById('view-note');
+        const inlineEditor = document.getElementById('inline-note-editor');
+        noteBox.classList.remove('hidden');
+        if (noteText) {
+          noteEl.textContent = noteText;
+          noteEl.classList.remove('italic', 'text-amber-700/70');
+        } else {
+          noteEl.textContent = 'Нет описания. Нажмите «Изменить», чтобы добавить.';
+          noteEl.classList.add('italic', 'text-amber-700/70');
+        }
+        if (inlineEditor && !inlineEditor.classList.contains('hidden')) {
+          noteEl.classList.add('hidden');
+        } else {
+          noteEl.classList.remove('hidden');
+        }
+
+        const imgBox = document.getElementById('view-image-box');
+        const imgUrl = (state.imageUrl || '').trim();
+        if (imgUrl) {
+          imgBox.classList.remove('hidden');
+          const imgEl = document.getElementById('view-image');
+          if (imgEl.getAttribute('src') !== imgUrl) {
+            imgEl.setAttribute('src', imgUrl);
+          }
+          document.getElementById('lightbox-img').setAttribute('src', imgUrl);
+
+          const captionText = (state.imageCaption || '').trim();
+          const captionEl = document.getElementById('view-image-caption');
+          const lbCaptionEl = document.getElementById('lightbox-caption');
+          if (captionText) {
+            captionEl.textContent = captionText;
+            captionEl.classList.remove('hidden');
+            lbCaptionEl.textContent = captionText;
+            lbCaptionEl.classList.remove('hidden');
+          } else {
+            captionEl.textContent = '';
+            captionEl.classList.add('hidden');
+            lbCaptionEl.textContent = '';
+            lbCaptionEl.classList.add('hidden');
+          }
+        } else {
+          imgBox.classList.add('hidden');
+        }
+
+        document.getElementById('inp-share-link').value = buildShareUrl();
+      }
+
+      function populateAdminInputs() {
+        document.getElementById('inp-id').value = state.orderId;
+        document.getElementById('inp-recipient').value = state.recipient;
+        document.getElementById('inp-status').value = state.status;
+        document.getElementById('inp-departure').value = state.departure;
+        document.getElementById('inp-arrival').value = state.arrival;
+        document.getElementById('inp-note').value = state.note;
+        document.getElementById('inp-image-url').value = state.imageUrl || '';
+        document.getElementById('inp-image-caption').value = state.imageCaption || '';
+        document.getElementById('inp-from').value = state.fromName;
+        document.getElementById('inp-a-lat').value = state.fromLat;
+        document.getElementById('inp-a-lng').value = state.fromLng;
+        document.getElementById('inp-to').value = state.toName;
+        document.getElementById('inp-b-lat').value = state.toLat;
+        document.getElementById('inp-b-lng').value = state.toLng;
+        document.getElementById('inp-progress').value = state.progress;
+      }
+
+      function populateCitySelects() {
+        const selA = document.getElementById('preset-a');
+        const selB = document.getElementById('preset-b');
+        KZ_CITIES.forEach((city, i) => {
+          const oA = document.createElement('option');
+          oA.value = String(i);
+          oA.textContent = city.name;
+          selA.appendChild(oA);
+
+          const oB = document.createElement('option');
+          oB.value = String(i);
+          oB.textContent = city.name;
+          selB.appendChild(oB);
+        });
+      }
+
+      // =====================================================
+      // ВЫБОР ТОЧЕК НА КАРТЕ И АДМИНКА
+      // =====================================================
+      function startPicking(point) {
+        pickMode = point;
+        document.getElementById('map').classList.add('map-picking-cursor');
+        document.getElementById('pick-banner').classList.remove('hidden');
+        document.getElementById('pick-banner-text').textContent =
+          point === 'A'
+            ? 'Кликните на карту, чтобы указать Точку А'
+            : 'Кликните на карту, чтобы указать Точку Б';
+      }
+
+      function stopPicking() {
+        pickMode = null;
+        document.getElementById('map').classList.remove('map-picking-cursor');
+        document.getElementById('pick-banner').classList.add('hidden');
+      }
+
+      function openAdminPanel() {
+        isAdminOpen = true;
+        populateAdminInputs();
+        document.getElementById('client-panel').classList.add('hidden');
+        document.getElementById('admin-panel').classList.remove('hidden');
+        document.getElementById('btn-open-admin').textContent = 'Вид клиента';
+        document.getElementById('btn-open-admin').classList.add('bg-[#D1121D]');
+        document.getElementById('btn-open-admin').classList.remove('bg-[#111827]');
+        setTimeout(() => map && map.invalidateSize(), 100);
+      }
+
+      function closeAdminPanel() {
+        isAdminOpen = false;
+        stopPicking();
+        document.getElementById('admin-panel').classList.add('hidden');
+        document.getElementById('client-panel').classList.remove('hidden');
+        document.getElementById('btn-open-admin').textContent = 'Админ-панель';
+        document.getElementById('btn-open-admin').classList.remove('bg-[#D1121D]');
+        document.getElementById('btn-open-admin').classList.add('bg-[#111827]');
+        setTimeout(() => map && map.invalidateSize(), 100);
+      }
+
+      function openPasswordModal() {
+        document.getElementById('password-error').classList.add('hidden');
+        const inp = document.getElementById('inp-password');
+        inp.value = '';
+        document.getElementById('password-modal').classList.remove('hidden');
+        setTimeout(() => inp.focus(), 50);
+      }
+
+      function closePasswordModal() {
+        document.getElementById('password-modal').classList.add('hidden');
+      }
+
+      function submitPassword() {
+        const val = document.getElementById('inp-password').value.trim();
+        if (val === ADMIN_PASSWORD) {
+          isAuthenticated = true;
+          closePasswordModal();
+          openAdminPanel();
+          showToast('Вход выполнен');
+        } else {
+          document.getElementById('password-error').classList.remove('hidden');
+        }
+      }
+
+      // =====================================================
+      // СОБЫТИЯ
+      // =====================================================
+      function bindEvents() {
+        document.getElementById('btn-fit-kz').addEventListener('click', () => {
+          if (typeof fitKazakhstan === 'function') fitKazakhstan();
+        });
+        document.getElementById('btn-open-admin').addEventListener('click', () => {
+          if (isAdminOpen) closeAdminPanel();
+          else if (isAuthenticated) openAdminPanel();
+          else openPasswordModal();
+        });
+
+        // Переключатель слоёв Google Maps
+        document.querySelectorAll('.map-layer-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchMapLayer(btn.getAttribute('data-layer')));
+        });
+
+        // Переключатель режима: По расписанию (Live) / Демо
+        document.getElementById('mode-live-btn').addEventListener('click', () => setMovementMode('live'));
+        document.getElementById('mode-demo-btn').addEventListener('click', () => setMovementMode('demo'));
+        document.getElementById('admin-mode-live').addEventListener('click', () => setMovementMode('live'));
+        document.getElementById('admin-mode-demo').addEventListener('click', () => setMovementMode('demo'));
+
+        // Кнопка быстрого теста на +2 минуты
+        document.getElementById('btn-test-2min').addEventListener('click', () => {
+          const now = new Date();
+          const end = new Date(now.getTime() + 2 * 60 * 1000);
+          const pad = (n) => String(n).padStart(2, '0');
+          state.departure = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+          state.arrival = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+          state.status = 'В пути';
+          populateAdminInputs();
+          setMovementMode('live');
+          showToast(`Тестовый рейс: ${state.departure} → ${state.arrival}`);
+        });
+
+        // Плавающая панель управления движением
+        document.getElementById('map-play-btn').addEventListener('click', () => {
+          if (isPlaying) pauseDrive();
+          else startDrive();
+        });
+        document.getElementById('map-restart-btn').addEventListener('click', restartDrive);
+
+        document.querySelectorAll('.speed-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            speedMultiplier = Number(btn.getAttribute('data-speed'));
+            document.querySelectorAll('.speed-btn').forEach((b) => {
+              b.className = 'speed-btn px-2 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer';
+            });
+            btn.className = 'speed-btn px-2 py-1 rounded-md text-[11px] font-bold bg-[#111827] text-white cursor-pointer';
+            updateUI();
+          });
+        });
+
+        // Модалка пароля
+        document.getElementById('btn-close-modal').addEventListener('click', closePasswordModal);
+        document.getElementById('btn-submit-password').addEventListener('click', submitPassword);
+        document.getElementById('inp-password').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submitPassword();
+        });
+        document.getElementById('password-modal').addEventListener('click', (e) => {
+          if (e.target.id === 'password-modal') closePasswordModal();
+        });
+
+        document.getElementById('btn-exit-admin').addEventListener('click', closeAdminPanel);
+
+        // Вкладки админки
+        document.querySelectorAll('.admin-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const targetId = btn.getAttribute('data-tab');
+            document.querySelectorAll('.admin-tab-btn').forEach((b) => {
+              b.classList.remove('border-[#D1121D]', 'text-[#D1121D]');
+              b.classList.add('border-transparent', 'text-gray-500');
+            });
+            btn.classList.add('border-[#D1121D]', 'text-[#D1121D]');
+            btn.classList.remove('border-transparent', 'text-gray-500');
+            document.querySelectorAll('.admin-tab-content').forEach((p) => {
+              p.classList.toggle('hidden', p.id !== targetId);
+            });
+          });
+        });
+
+        // Живые поля ввода
+        [
+          ['inp-id', 'orderId'],
+          ['inp-recipient', 'recipient'],
+          ['inp-status', 'status'],
+          ['inp-departure', 'departure'],
+          ['inp-arrival', 'arrival'],
+          ['inp-note', 'note'],
+          ['inp-image-url', 'imageUrl'],
+          ['inp-image-caption', 'imageCaption'],
+          ['inp-from', 'fromName'],
+          ['inp-to', 'toName']
+        ].forEach(([elId, key]) => {
+          const el = document.getElementById(elId);
+          el.addEventListener('input', () => {
+            state[key] = el.value;
+            if (key === 'imageCaption') saveStateToStorage();
+            updateUI();
+          });
+        });
+
+        // Онлайн-редактирование описания прямо в карточке клиента
+        const inlineEditorEl = document.getElementById('inline-note-editor');
+        const inlineTextareaEl = document.getElementById('inline-note-textarea');
+        const viewNoteEl = document.getElementById('view-note');
+        const btnInlineEdit = document.getElementById('btn-inline-edit-note');
+        const btnInlineCancel = document.getElementById('btn-inline-cancel-note');
+        const btnInlineSave = document.getElementById('btn-inline-save-note');
+
+        const closeInlineNoteEditor = () => {
+          inlineEditorEl.classList.add('hidden');
+          viewNoteEl.classList.remove('hidden');
+          btnInlineEdit.classList.remove('hidden');
+        };
+
+        btnInlineEdit.addEventListener('click', () => {
+          inlineTextareaEl.value = state.note || '';
+          viewNoteEl.classList.add('hidden');
+          btnInlineEdit.classList.add('hidden');
+          inlineEditorEl.classList.remove('hidden');
+          inlineTextareaEl.focus();
+        });
+
+        inlineTextareaEl.addEventListener('input', () => {
+          state.note = inlineTextareaEl.value;
+          const inpNote = document.getElementById('inp-note');
+          if (inpNote) inpNote.value = state.note;
+        });
+
+        btnInlineCancel.addEventListener('click', closeInlineNoteEditor);
+
+        btnInlineSave.addEventListener('click', () => {
+          state.note = inlineTextareaEl.value;
+          saveStateToStorage();
+          closeInlineNoteEditor();
+          updateUI();
+          showToast('Описание обновлено');
+        });
+
+        // Полноэкранный просмотр фото (лайтбокс)
+        const lightboxEl = document.getElementById('image-lightbox');
+        const openLightbox = () => {
+          if (!(state.imageUrl || '').trim()) return;
+          lightboxEl.classList.remove('hidden');
+        };
+        const closeLightbox = () => {
+          lightboxEl.classList.add('hidden');
+        };
+        document.getElementById('view-image-wrap').addEventListener('click', openLightbox);
+        document.getElementById('btn-open-lightbox').addEventListener('click', openLightbox);
+        document.getElementById('btn-close-lightbox').addEventListener('click', closeLightbox);
+        lightboxEl.addEventListener('click', (e) => {
+          if (e.target.id === 'image-lightbox') closeLightbox();
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') closeLightbox();
+        });
+
+        // Ручные координаты
+        [
+          ['inp-a-lat', 'fromLat'],
+          ['inp-a-lng', 'fromLng'],
+          ['inp-b-lat', 'toLat'],
+          ['inp-b-lng', 'toLng']
+        ].forEach(([elId, key]) => {
+          document.getElementById(elId).addEventListener('change', (e) => {
+            const num = parseFloat(e.target.value);
+            if (!Number.isNaN(num)) {
+              state[key] = num;
+              fetchAndDrawRoute(true);
+            }
+          });
+        });
+
+        // Пресеты городов
+        document.getElementById('preset-a').addEventListener('change', (e) => {
+          const city = KZ_CITIES[e.target.value];
+          if (!city) return;
+          state.fromName = city.name;
+          state.fromLat = city.lat;
+          state.fromLng = city.lng;
+          populateAdminInputs();
+          fetchAndDrawRoute(true);
+        });
+        document.getElementById('preset-b').addEventListener('change', (e) => {
+          const city = KZ_CITIES[e.target.value];
+          if (!city) return;
+          state.toName = city.name;
+          state.toLat = city.lat;
+          state.toLng = city.lng;
+          populateAdminInputs();
+          fetchAndDrawRoute(true);
+        });
+
+        document.getElementById('btn-pick-a').addEventListener('click', () => startPicking('A'));
+        document.getElementById('btn-pick-b').addEventListener('click', () => startPicking('B'));
+        document.getElementById('btn-cancel-pick').addEventListener('click', stopPicking);
+        document.getElementById('btn-fit-route').addEventListener('click', fitRoute);
+
+        // Слайдер и управление в админке
+        document.getElementById('inp-progress').addEventListener('input', (e) => {
+          movementMode = 'demo';
+          updateModeUI();
+          pauseDrive();
+          state.progress = Number(e.target.value);
+          updateTruckPosition();
+          updateUI();
+        });
+        document.getElementById('btn-toggle-anim').addEventListener('click', () => {
+          if (movementMode === 'live') {
+            setMovementMode('demo');
+            startDrive();
+          } else if (isPlaying) {
+            pauseDrive();
+          } else {
+            startDrive();
+          }
+        });
+        document.getElementById('btn-sync-time').addEventListener('click', () => {
+          setMovementMode('live');
+          showToast('Включено движение по расписанию (Live)');
+        });
+
+        document.getElementById('btn-save').addEventListener('click', () => {
+          saveStateToStorage();
+          try {
+            if (window.location.protocol !== 'blob:') {
+              window.history.replaceState({}, '', buildShareUrl());
+            }
+          } catch (err) {
+            console.warn('history.replaceState skipped:', err);
+          }
+          updateUI();
+          showToast('Сохранено!');
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+          state = { ...DEFAULT_STATE };
+          try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
+          populateAdminInputs();
+          fetchAndDrawRoute(true).then(() => startDrive());
+          try {
+            if (window.location.protocol !== 'blob:') {
+              window.history.replaceState({}, '', buildShareUrl());
+            }
+          } catch (err) {
+            console.warn('history.replaceState skipped:', err);
+          }
+          showToast('Сброшено по умолчанию');
+        });
+
+        document.getElementById('btn-copy-link').addEventListener('click', () => {
+          const inp = document.getElementById('inp-share-link');
+          inp.value = buildShareUrl();
+          inp.select();
+          inp.setSelectionRange(0, 99999);
+          let ok = false;
+          try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+          if (ok) showToast('Ссылка скопирована!');
+          else showToast('Скопируйте ссылку вручную', 'bg-amber-600');
+        });
+      }
+
+      // =====================================================
+      // СТАРТ
+      // =====================================================
+      populateCitySelects();
+      initMap();
+      bindEvents();
+      updateModeUI();
+      updatePlayButtonsUI();
+      fetchAndDrawRoute(true).then(() => {
+        // Если время отправки уже в будущем или рейс завершён, показываем движение корректно
+        setMovementMode('live');
+        updateTruckPosition(true);
+        updateUI();
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('admin') === 'true') {
+        openPasswordModal();
+      }
+    });
+  </script>
+</body>
+</html>
